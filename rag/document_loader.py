@@ -1,5 +1,6 @@
 import pdfplumber
 from docx import Document
+import pandas as pd
 import os
 
 def load_document(file_path: str) -> str:
@@ -11,6 +12,8 @@ def load_document(file_path: str) -> str:
         return load_docx(file_path)
     elif extension == ".txt":
         return load_txt(file_path)
+    elif extension == ".xlsx" or extension == ".xls":
+        return load_excel(file_path)
     else:
         raise ValueError(f"Unsupported file type: {extension}")
 
@@ -36,3 +39,15 @@ def load_docx(file_path: str) -> str:
 def load_txt(file_path: str) -> str:
     with open(file_path, "r", encoding="utf-8") as f:
         return f.read()
+
+def load_excel(file_path: str) -> str:
+    text = ""
+    try:
+        excel_file = pd.ExcelFile(file_path)
+        for sheet_name in excel_file.sheet_names:
+            df = pd.read_excel(file_path, sheet_name=sheet_name)
+            text += f"Sheet: {sheet_name}\n"
+            text += df.to_string() + "\n\n"
+    except Exception as e:
+        print(f"Excel reading error: {e}")
+    return text

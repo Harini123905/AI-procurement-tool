@@ -1,15 +1,13 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
-from agents.research_agent import ResearchAgent
-from agents.decision_agent import DecisionAgent
+from tools.vector_search import vector_search
+from tools.web_search import web_search
 from tools.summarizer import summarize_contract
 from tools.risk_analyzer import analyze_risk
-from memory.memory_store import save_message
+from memory.memory_store import save_message, get_history
+from llm_helper import get_llm_response
 
 router = APIRouter()
-
-research_agent = ResearchAgent()
-decision_agent = DecisionAgent()
 
 class AgentRequest(BaseModel):
     task: str
@@ -17,64 +15,78 @@ class AgentRequest(BaseModel):
 
 @router.post("/agent/run")
 async def run_agent(request: AgentRequest):
-    """Run the multi agent workflow"""
+    """Single Smart Agent with memory"""
     
-    thoughts = []
+    # Simple greeting check
+    greetings = ["hii", "hi", "hello", "hey", 
+                 "good morning", "good evening"]
     
-    # Step 1 - Research Agent
-    thoughts.append({
-        "agent": "Research Agent",
-        "action": "Searching documents and web",
-        "status": "running"
-    })
+    if request.task.lower().strip() in greetings:
+        return {
+            "task": request.task,
+            "result": "Hello! 👋 I am your AI Procurement Assistant! How can I help you today?",
+            "session_id": request.session_id
+        }
     
-    research_data = research_agent.research(request.task)
+    # Step 1 - Get conversation memory
+    history = get_history(request.session_id)
+    history_text = ""
+    for h in history:
+        history_text += f"{h['role']}: {h['message']}\n"
     
-    thoughts[0]["status"] = "completed"
+    # Step 2 - Search documents
+    doc_results = vector_search(request.task)
     
-    # Step 2 - Check if summarization needed
-    if any(word in request.task.lower() for word in ["summarize", "summary", "summarise"]):
-        thoughts.append({
-            "agent": "Summarizer Tool",
-            "action": "Summarising contract",
-            "status": "running"
-        })
-        summary = summarize_contract(
-            research_data.get("document_results", "")
-        )
-        research_data["summary"] = summary
-        thoughts[1]["status"] = "completed"
+    # Step 3 - Search web
+    web_results = web_search(request.task)
     
-    # Step 3 - Check if risk analysis needed
-    if any(word in request.task.lower() for word in ["risk", "analyze", "analyse"]):
-        thoughts.append({
-            "agent": "Risk Analyzer Tool",
-            "action": "Analysing risks",
-            "status": "running"
-        })
-        risk = analyze_risk(
-            research_data.get("document_results", "")
-        )
-        research_data["risk_analysis"] = risk
-        thoughts[-1]["status"] = "completed"
+    # Step 4 - Check if summarization needed
+    summary = ""
+    if any(word in request.task.lower() 
+           for word in ["summarize", "summary", "summarise"]):
+        summary = summarize_contract(doc_results)
     
-    # Step 4 - Decision Agent
-    thoughts.append({
-        "agent": "Decision Agent",
-        "action": "Making final decision",
-        "status": "running"
-    })
+    # Step 5 - Check if risk analysis needed
+    risk = ""
+    if any(word in request.task.lower() 
+           for word in ["risk", "analyze", "analyse"]):
+        risk = analyze_risk(doc_results)
     
-    final_answer = decision_agent.decide(request.task, research_data)
-    thoughts[-1]["status"] = "completed"
+    # Step 6 - Build smart prompt
+    prompt = f"""
+    You are a Smart AI Procurement Assistant with memory.
     
-    # Save to memory
+    Conversation History:
+    {history_text}
+    
+    User Task: {request.task}
+    
+    Document Information:
+    {doc_results}
+    
+    Web Research:
+    {web_results}
+    
+    {f"Summary: {summary}" if summary else ""}
+    {f"Risk Analysis: {risk}" if risk else ""}
+    
+    Instructions:
+    - Use conversation history to remember context
+    - Answer directly and clearly
+    - Use document information if available
+    - Use web research for extra information
+    - Keep response concise and helpful
+    """
+    
+    # Step 7 - Get answer
+    result = get_llm_response(prompt)
+    
+    # Step 8 - Save to memory
     save_message(request.session_id, "user", request.task)
-    save_message(request.session_id, "assistant", final_answer)
+    save_message(request.session_id, "assistant", result)
     
     return {
         "task": request.task,
-        "thoughts": thoughts,
-        "result": final_answer,
+        "result": result,
         "session_id": request.session_id
     }
