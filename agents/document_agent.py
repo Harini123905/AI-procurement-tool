@@ -1,20 +1,20 @@
 from rag.document_loader import load_document
 from rag.chunker import chunk_text
 from rag.embedder import get_embeddings
-from rag.vector_store import add_chunks, load_store
+from rag.vector_store import add_chunks, reset_store  # ← add reset_store
 import os
 
 class DocumentAgent:
     def __init__(self):
         self.name = "Document Agent"
-        load_store()
+        # Don't load old store on startup!
     
     def process(self, file_path: str) -> dict:
-        """Read, chunk, embed and store document"""
-        
         print(f"[Document Agent] Processing: {file_path}")
         
-        # Step 1 - Load document
+        # Always reset before processing new document
+        reset_store()  # ← clears old data
+        
         print("[Document Agent] Step 1: Loading document...")
         text = load_document(file_path)
         
@@ -24,15 +24,12 @@ class DocumentAgent:
                 "message": "Could not extract text from document"
             }
         
-        # Step 2 - Chunk text
         print("[Document Agent] Step 2: Chunking text...")
         chunks = chunk_text(text)
         
-        # Step 3 - Get embeddings
         print("[Document Agent] Step 3: Creating embeddings...")
         embeddings = get_embeddings(chunks)
         
-        # Step 4 - Store in FAISS
         print("[Document Agent] Step 4: Storing in FAISS...")
         add_chunks(chunks, embeddings)
         
@@ -40,7 +37,7 @@ class DocumentAgent:
         
         return {
             "status": "success",
-            "message": f"Document processed successfully",
+            "message": "Document processed successfully",
             "chunks_count": len(chunks),
             "file": os.path.basename(file_path)
         }

@@ -6,6 +6,7 @@ from tools.summarizer import summarize_contract
 from tools.risk_analyzer import analyze_risk
 from memory.memory_store import save_message, get_history
 from llm_helper import get_llm_response
+from datetime import date
 
 router = APIRouter()
 
@@ -17,8 +18,11 @@ class AgentRequest(BaseModel):
 async def run_agent(request: AgentRequest):
     """Single Smart Agent with memory"""
     
+    # Today's date
+    today = date.today()
+    
     # Simple greeting check
-    greetings = ["hii", "hi", "hello", "hey", 
+    greetings = ["hii", "hi", "hello", "hey",
                  "good morning", "good evening"]
     
     if request.task.lower().strip() in greetings:
@@ -42,19 +46,20 @@ async def run_agent(request: AgentRequest):
     
     # Step 4 - Check if summarization needed
     summary = ""
-    if any(word in request.task.lower() 
+    if any(word in request.task.lower()
            for word in ["summarize", "summary", "summarise"]):
         summary = summarize_contract(doc_results)
     
     # Step 5 - Check if risk analysis needed
     risk = ""
-    if any(word in request.task.lower() 
+    if any(word in request.task.lower()
            for word in ["risk", "analyze", "analyse"]):
         risk = analyze_risk(doc_results)
     
     # Step 6 - Build smart prompt
     prompt = f"""
     You are a Smart AI Procurement Assistant with memory.
+    Today's Date: {today}
     
     Conversation History:
     {history_text}
@@ -76,6 +81,12 @@ async def run_agent(request: AgentRequest):
     - Use document information if available
     - Use web research for extra information
     - Keep response concise and helpful
+    - For overdue amount questions:
+      * Check payment due date from document
+      * Compare with today's date {today}
+      * If due date already passed → remaining amount is overdue
+      * If due date not passed yet → say no overdue amount
+      * Always mention both due date and today's date
     """
     
     # Step 7 - Get answer
